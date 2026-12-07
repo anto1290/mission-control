@@ -17,9 +17,10 @@ const nextConfig = {
     }
     return config;
   },
-  // Environment variables exposed to client
+  // Environment variables exposed to client (safe, non-secret values only)
   env: {
-    HERMES_DASHBOARD_URL: process.env.HERMES_DASHBOARD_URL || 'http://localhost:9119',
+    NEXT_PUBLIC_HERMES_API_URL: process.env.NEXT_PUBLIC_HERMES_API_URL,
+    NEXT_PUBLIC_DASHBOARD_URL: process.env.NEXT_PUBLIC_DASHBOARD_URL,
   },
 };
 

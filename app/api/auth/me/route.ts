@@ -1,30 +1,36 @@
 import { NextResponse } from 'next/server';
 
-const TOKEN = process.env.NEXT_PUBLIC_AUTH_TOKEN || '';
-const DASHBOARD_URL = process.env.NEXT_PUBLIC_DASHBOARD_URL || 'http://localhost:9119';
+// Server-side only: the Hermes bearer token is read from the server
+// environment. It never reaches the client bundle.
+const HERMES_API_URL = process.env.HERMES_API_URL || 'https://iyxfrf42-hermes.adacode.ai';
+const HERMES_API_TOKEN = process.env.HERMES_API_TOKEN || '';
 
-export async function GET(request: Request) {
-  const { headers } = request;
-  const authHeader = headers.get('authorization') || '';
-  
-  // Extract token from Authorization: Bearer <token>
-  let token = TOKEN;
-  if (authHeader.startsWith('Bearer ')) {
-    token = authHeader.slice(7);
+export async function GET() {
+  if (!HERMES_API_TOKEN) {
+    return NextResponse.json({
+      authenticated: false,
+      reason: 'HERMES_API_TOKEN not configured on server',
+    });
   }
 
-  // Proxy to dashboard's auth endpoint
   try {
-    const response = await fetch(`${DASHBOARD_URL}/api/auth/me`, {
-      headers: token ? { 'Authorization': `Bearer ${token}` } : {},
+    const response = await fetch(`${HERMES_API_URL}/api/auth/me`, {
+      headers: { 'Authorization': `Bearer ${HERMES_API_TOKEN}` },
     });
-    
+
+    if (!response.ok) {
+      return NextResponse.json({
+        authenticated: false,
+        reason: `Hermes returned HTTP ${response.status}`,
+      }, { status: response.status });
+    }
+
     const data = await response.json();
-    return NextResponse.json(data, { status: response.status });
+    return NextResponse.json({ authenticated: true, ...data });
   } catch (error) {
     return NextResponse.json(
-      { error: 'Failed to authenticate', detail: String(error) },
-      { status: 500 }
+      { authenticated: false, reason: 'Failed to reach Hermes auth endpoint' },
+      { status: 503 },
     );
   }
 }

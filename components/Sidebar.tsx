@@ -2,15 +2,19 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { 
-  LayoutDashboard, 
-  Users, 
-  Kanban, 
-  Calendar, 
-  Activity, 
+import {
+  LayoutDashboard,
+  Users,
+  Kanban,
+  Calendar,
+  Activity,
   Building2,
+  Server,
+  Clock,
+  MessageSquare,
+  Cpu,
   Menu,
-  X
+  X,
 } from 'lucide-react';
 import { useState } from 'react';
 
@@ -21,6 +25,10 @@ const navItems = [
   { href: '/calendar', label: 'Calendar', icon: Calendar },
   { href: '/activity', label: 'Activity', icon: Activity },
   { href: '/office', label: '3D Office', icon: Building2 },
+  { href: '/hermes', label: 'Hermes', icon: Server },
+  { href: '/sessions', label: 'Sessions', icon: MessageSquare },
+  { href: '/runs', label: 'Agent Runs', icon: Cpu },
+  { href: '/jobs', label: 'Jobs', icon: Clock },
 ];
 
 export default function Sidebar() {

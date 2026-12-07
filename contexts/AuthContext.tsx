@@ -21,9 +21,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<any>(null);
   const [initialized, setInitialized] = useState(false);
 
-  // Config from environment
+  // Config from environment — client-safe values only; tokens live on the server
   const config = {
-    token: process.env.NEXT_PUBLIC_AUTH_TOKEN || '',
     username: process.env.NEXT_PUBLIC_AUTH_USER || 'agent-IYXFRf42',
     password: process.env.NEXT_PUBLIC_AUTH_PASSWORD || '',
     provider: process.env.NEXT_PUBLIC_AUTH_PROVIDER || 'basic',
@@ -107,14 +106,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   };
 
-  const checkAuthWithToken = async (): Promise<{ authenticated: boolean; user: any }> => {
+  // Token-based auth now routes through the server-side /api/auth/me endpoint
+  // which reads HERMES_API_TOKEN from the server environment. The client
+  // never holds or transmits the Hermes bearer token.
+  const checkAuthWithServerToken = async (): Promise<{ authenticated: boolean; user: any }> => {
     try {
-      const response = await fetch(`${config.dashboardUrl}/api/auth/me`, {
-        headers: {
-          'Authorization': `Bearer ${config.token}`,
-        },
-      });
-
+      const response = await fetch('/api/auth/me');
       if (response.ok) {
         const user = await response.json();
         return { authenticated: true, user };

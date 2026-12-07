@@ -1,0 +1,10 @@
+{
+  "name": "@mission-control/api",
+  "main": "index.ts",
+  "dependencies": {
+    "@prisma/client": "^5.11.0"
+  },
+  "devDependencies": {
+    "prisma": "^5.11.0"
+  }
+}

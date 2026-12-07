@@ -1,0 +1,101 @@
+// Mission Control — Phase 2 Initial Schema (SQLite for local dev)
+// Org, Dept, Employee, Capabilities, Project, Task, Assignment
+// UUID PK, all FKs; slug/code for user-friendly IDs. Extend for other entities per plan.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = "file:./dev.db"
+}
+
+model Organization {
+  id          String   @id @default(uuid())
+  name        String
+  code        String   @unique
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  departments Department[]
+}
+
+model Department {
+  id              String   @id @default(uuid())
+  name            String
+  code            String   @unique
+  organizationId  String
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  organization    Organization @relation(fields: [organizationId], references: [id])
+  employees       Employee[]
+}
+
+model Employee {
+  id              String   @id @default(uuid())
+  employeeCode    String   @unique
+  displayName     String
+  role            String
+  specialization  String?
+  status          String?  // active, unavailable, etc
+  workload        Int?     // open task count/score
+  availability    String?  // e.g. 'fulltime'
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  departmentId    String
+  department      Department @relation(fields: [departmentId], references: [id])
+  reportsToId     String?  // manager
+  reportsTo       Employee? @relation("ReportLine", fields: [reportsToId], references: [id])
+  directReports   Employee[] @relation("ReportLine")
+  capabilities    EmployeeCapability[]
+  assignments     TaskAssignment[]
+}
+
+model EmployeeCapability {
+  id          String   @id @default(uuid())
+  employeeId  String
+  name        String
+  level       String?
+  employee    Employee @relation(fields: [employeeId], references: [id])
+}
+
+model Project {
+  id          String   @id @default(uuid())
+  code        String   @unique
+  name        String
+  status      String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  tasks       Task[]
+}
+
+model Task {
+  id                String   @id @default(uuid())
+  projectId         String
+  parentTaskId      String?
+  title             String
+  description       String
+  status            String // BACKLOG, READY, etc
+  priority          Int?
+  canonicalOwner    String?
+  externalId        String?
+  externalUrl       String?
+  assignedId        String?
+  delegationMode    String?
+  acceptanceCriteria String?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+  project           Project  @relation(fields: [projectId], references: [id])
+  parentTask        Task?    @relation("Subtasks", fields: [parentTaskId], references: [id])
+  subtasks          Task[]   @relation("Subtasks")
+  assignments       TaskAssignment[]
+}
+
+model TaskAssignment {
+  id          String   @id @default(uuid())
+  taskId      String
+  employeeId  String
+  assignedAt  DateTime @default(now())
+  task        Task     @relation(fields: [taskId], references: [id])
+  employee    Employee @relation(fields: [employeeId], references: [id])
+}

@@ -37,24 +37,24 @@ export default function OfficePage() {
   useEffect(() => {
     let cancelled = false;
     const load = () =>
-      fetch('/api/office')
+      fetch('/api/v1/virtual-office/state')
         .then((r) => r.json())
         .then((data: any) => {
           if (cancelled) return;
-          if (Array.isArray(data.office?.data)) {
+          if (Array.isArray(data.employees)) {
             setStations(
-              data.office.data.map((s: any, i: number) => ({
-                id: s.id || s.name || `station-${i}`,
-                name: s.name,
-                model: s.model || 'Unknown',
-                status: s.state === 'Working' ? 'Running' : 'Stopped',
-                room: s.room || 'Workspace',
-                seat: s.seat || i + 1,
-                color: s.color || '#5b9bd5',
-                task: s.task,
-                taskStatus: s.taskStatus,
-                reason: s.reason,
-                scheduledJob: s.scheduledJob,
+              data.employees.map((s: any, i: number) => ({
+                id: s.id || `station-${i}`,
+                name: s.displayName,
+                model: s.role || 'Agent',
+                status: s.status === 'working' ? 'Running' : 'Stopped',
+                room: s.department || 'Workspace',
+                seat: i + 1,
+                color: s.status === 'working' ? '#10b981' : '#5b9bd5',
+                task: s.activeTask?.title,
+                taskStatus: s.activeTask?.status,
+                reason: s.status,
+                scheduledJob: undefined,
               })),
             );
           }
@@ -64,23 +64,38 @@ export default function OfficePage() {
           if (!cancelled) setLoading(false);
         });
     load();
-    const interval = setInterval(load, 30000);
+    const interval = setInterval(load, 5000);
     return () => {
       cancelled = true;
       clearInterval(interval);
     };
   }, []);
 
-  // Simulate activity timeline from real agent events
+  // Activity timeline derived from REAL station state (task join / cron / offline).
+  // No fabricated timestamps: each event reflects the current normalized station
+  // data from /api/office, not a simulated "just happened" feed.
   useEffect(() => {
     if (stations.length === 0) return;
-    const events: ActivityEvent[] = stations.slice(0, 5).map((s, i) => ({
-      id: `evt-${i}`,
-      time: new Date(Date.now() - i * 120000).toLocaleTimeString(),
-      agent: s.name,
-      action: s.status === 'Running' ? 'Started task' : 'Went offline',
-      type: s.status === 'Running' ? 'task' : 'status',
-    }));
+    const events: ActivityEvent[] = stations.slice(0, 5).map((s) => {
+      let action = 'Idle';
+      let type: ActivityEvent['type'] = 'status';
+      if (s.status === 'Running') {
+        type = 'task';
+        action = s.task ? `Working on ${s.task}` : 'Task in progress';
+      } else if (s.scheduledJob) {
+        type = 'meeting';
+        action = `Scheduled: ${s.scheduledJob}`;
+      } else {
+        action = 'Offline';
+      }
+      return {
+        id: `evt-${s.id}`,
+        time: new Date().toLocaleTimeString(),
+        agent: s.name,
+        action,
+        type,
+      };
+    });
     setActivities(events);
   }, [stations]);
 

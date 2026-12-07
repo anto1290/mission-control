@@ -6,8 +6,8 @@
  * - Remote: Uses Bearer token auth via HERMES_API_URL
  */
 
-const HERMES_API_URL = process.env.NEXT_PUBLIC_HERMES_API_URL || 'https://iyxfrf42-hermes.adacode.ai';
-const HERMES_TOKEN = process.env.NEXT_PUBLIC_AUTH_TOKEN || '';
+const HERMES_API_URL = process.env.HERMES_API_URL || 'https://iyxfrf42-hermes.adacode.ai';
+const HERMES_TOKEN = process.env.HERMES_API_TOKEN || '';
 
 // Check if we should use remote API
 const USE_REMOTE = !!HERMES_TOKEN && !!HERMES_API_URL;
@@ -37,24 +37,249 @@ export async function getRuntime() {
   };
 }
 
-export async function getTasks() {
-  const response = await fetch(`${HERMES_API_URL}/api/plugins/kanban/board`, { headers: authHeaders });
+export async function getTasks(board?: string) {
+  const url = board
+    ? `${HERMES_API_URL}/api/plugins/kanban/board?board=${encodeURIComponent(board)}`
+    : `${HERMES_API_URL}/api/plugins/kanban/board`;
+  const response = await fetch(url, { headers: authHeaders });
   const data = await response.json();
   const tasks = data.columns?.flatMap((col: any) => col.tasks || []) || [];
-  
+
   return {
     tasks: {
       availability: 'available',
       data: tasks.map((t: any) => ({
         id: t.id,
         title: t.title,
+        body: t.body,
         status: t.status,
-        assignee: t.assignee
+        assignee: t.assignee,
+        priority: t.priority,
+        tenant: t.tenant,
+        createdAt: t.created_at,
+        startedAt: t.started_at,
+        completedAt: t.completed_at,
+        result: t.result,
+        skills: t.skills,
+        childrenTotal: t.children_total,
+        childrenDone: t.children_done,
+        hasDiagnostic: t.has_diagnostic,
       })),
       total: tasks.length
     },
     fetchedAt: new Date().toISOString()
   };
+}
+
+// ── Task detail ────────────���───────────────────────────────────────────────────
+export async function getTaskDetail(taskId: string, board?: string) {
+  const q = board ? `?board=${encodeURIComponent(board)}` : '';
+  const response = await fetch(
+    `${HERMES_API_URL}/api/plugins/kanban/tasks/${taskId}${q}`,
+    { headers: authHeaders },
+  );
+  if (!response.ok) {
+    throw new Error(`Hermes returned HTTP ${response.status} for task ${taskId}`);
+  }
+  const data = await response.json();
+  return {
+    task: data.task || data,
+    parents: data.parents || [],
+    children: data.children || [],
+    comments: data.comments || [],
+    runs: data.runs || [],
+    diagnostics: data.diagnostics || [],
+    fetchedAt: new Date().toISOString(),
+  };
+}
+
+// ── Create task ───────────────────────────────────────────────────────────────
+export async function createTask(
+  body: {
+    title: string;
+    body?: string | null;
+    assignee?: string | null;
+    priority?: number;
+    tenant?: string | null;
+    triage?: boolean;
+    parents?: string[];
+    skills?: string[];
+    goalMode?: boolean;
+  },
+  board?: string,
+) {
+  const q = board ? `?board=${encodeURIComponent(board)}` : '';
+  const response = await fetch(`${HERMES_API_URL}/api/plugins/kanban/tasks${q}`, {
+    method: 'POST',
+    headers: authHeaders,
+    body: JSON.stringify({
+      title: body.title,
+      body: body.body ?? null,
+      assignee: body.assignee ?? null,
+      priority: body.priority ?? 0,
+      tenant: body.tenant ?? null,
+      triage: body.triage ?? false,
+      parents: body.parents ?? [],
+      skills: body.skills ?? null,
+      goal_mode: body.goalMode ?? false,
+    }),
+  });
+  if (!response.ok) {
+    const text = await response.text();
+    throw new Error(`Create task failed (${response.status}): ${text}`);
+  }
+  return response.json();
+}
+
+// ── Reassign task ────────────────────────────────────────────────────────────
+export async function reassignTask(
+  taskId: string,
+  profile: string | null,
+  board?: string,
+  reason?: string,
+  reclaimFirst?: boolean,
+) {
+  const q = board ? `?board=${encodeURIComponent(board)}` : '';
+  const response = await fetch(
+    `${HERMES_API_URL}/api/plugins/kanban/tasks/${taskId}/reassign${q}`,
+    {
+      method: 'POST',
+      headers: authHeaders,
+      body: JSON.stringify({
+        profile,
+        reclaim_first: reclaimFirst ?? false,
+        reason: reason ?? null,
+      }),
+    },
+  );
+  if (!response.ok) {
+    const text = await response.text();
+    throw new Error(`Reassign failed (${response.status}): ${text}`);
+  }
+  return response.json();
+}
+
+// ── Complete task (via bulk update) ─────────────────────────────────────────
+export async function completeTask(taskId: string, result?: string, board?: string) {
+  const q = board ? `?board=${encodeURIComponent(board)}` : '';
+  const response = await fetch(
+    `${HERMES_API_URL}/api/plugins/kanban/tasks/bulk${q}`,
+    {
+      method: 'POST',
+      headers: authHeaders,
+      body: JSON.stringify({
+        ids: [taskId],
+        status: 'done',
+        result: result ?? null,
+      }),
+    },
+  );
+  if (!response.ok) {
+    const text = await response.text();
+    throw new Error(`Complete failed (${response.status}): ${text}`);
+  }
+  return response.json();
+}
+
+// ── Update task status (generic) ───────────────────────────────────────────
+export async function updateTaskStatus(
+  taskId: string,
+  status: string,
+  board?: string,
+  extra?: Record<string, any>,
+) {
+  const q = board ? `?board=${encodeURIComponent(board)}` : '';
+  const payload: Record<string, any> = { ids: [taskId], status };
+  if (extra) Object.assign(payload, extra);
+  const response = await fetch(
+    `${HERMES_API_URL}/api/plugins/kanban/tasks/bulk${q}`,
+    {
+      method: 'POST',
+      headers: authHeaders,
+      body: JSON.stringify(payload),
+    },
+  );
+  if (!response.ok) {
+    const text = await response.text();
+    throw new Error(`Status update failed (${response.status}): ${text}`);
+  }
+  return response.json();
+}
+
+// ── Add comment ────────────────────────────────────────────────────────────
+export async function addComment(taskId: string, text: string, board?: string) {
+  const q = board ? `?board=${encodeURIComponent(board)}` : '';
+  const response = await fetch(
+    `${HERMES_API_URL}/api/plugins/kanban/tasks/${taskId}/comments${q}`,
+    {
+      method: 'POST',
+      headers: authHeaders,
+      body: JSON.stringify({ body: text }),
+    },
+  );
+  if (!response.ok) {
+    const text = await response.text();
+    throw new Error(`Comment failed (${response.status}): ${text}`);
+  }
+  return response.json();
+}
+
+// ── Dispatch ready tasks ───────────────────────────────────────────────────
+export async function dispatchTasks(board?: string, dryRun?: boolean, max?: number) {
+  const params = new URLSearchParams();
+  if (board) params.set('board', board);
+  if (dryRun) params.set('dry_run', 'true');
+  if (max != null) params.set('max', String(max));
+  const q = params.toString() ? `?${params}` : '';
+  const response = await fetch(`${HERMES_API_URL}/api/plugins/kanban/dispatch${q}`, {
+    method: 'POST',
+    headers: authHeaders,
+  });
+  if (!response.ok) {
+    const text = await response.text();
+    throw new Error(`Dispatch failed (${response.status}): ${text}`);
+  }
+  return response.json();
+}
+
+// ── Get assignees ──────────────────────────────────────────────────────────
+export async function getAssignees(board?: string) {
+  const q = board ? `?board=${encodeURIComponent(board)}` : '';
+  const response = await fetch(
+    `${HERMES_API_URL}/api/plugins/kanban/assignees${q}`,
+    { headers: authHeaders },
+  );
+  return response.json();
+}
+
+// ── Get stats ─────────────────────────────────────────────────────────────
+export async function getStats(board?: string) {
+  const q = board ? `?board=${encodeURIComponent(board)}` : '';
+  const response = await fetch(
+    `${HERMES_API_URL}/api/plugins/kanban/stats${q}`,
+    { headers: authHeaders },
+  );
+  return response.json();
+}
+
+// ── Get active workers ───────────────────────────────────────────────────
+export async function getActiveWorkers(board?: string) {
+  const q = board ? `?board=${encodeURIComponent(board)}` : '';
+  const response = await fetch(
+    `${HERMES_API_URL}/api/plugins/kanban/workers/active${q}`,
+    { headers: authHeaders },
+  );
+  return response.json();
+}
+
+// ── Get diagnostics ──────────────────────────────────────────────────────
+export async function getDiagnostics(board?: string) {
+  const q = board ? `?board=${encodeURIComponent(board)}` : '';
+  const response = await fetch(
+    `${HERMES_API_URL}/api/plugins/kanban/diagnostics${q}`,
+    { headers: authHeaders },
+  );
+  return response.json();
 }
 
 export async function getCalendar() {
