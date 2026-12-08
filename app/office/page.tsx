@@ -34,46 +34,72 @@ export default function OfficePage() {
   const [activities, setActivities] = useState<ActivityEvent[]>([]);
   const [loading, setLoading] = useState(true);
 
+  // Initial load
   useEffect(() => {
-    let cancelled = false;
-    const load = () =>
-      fetch('/api/v1/virtual-office/state')
-        .then((r) => r.json())
-        .then((data: any) => {
-          if (cancelled) return;
-          if (Array.isArray(data.employees)) {
-            setStations(
-              data.employees.map((s: any, i: number) => ({
-                id: s.id || `station-${i}`,
-                name: s.displayName,
-                model: s.role || 'Agent',
-                status: s.status === 'working' ? 'Running' : 'Stopped',
-                room: s.department || 'Workspace',
-                seat: i + 1,
-                color: s.status === 'working' ? '#10b981' : '#5b9bd5',
-                task: s.activeTask?.title,
-                taskStatus: s.activeTask?.status,
-                reason: s.status,
-                scheduledJob: undefined,
-              })),
-            );
-          }
-          setLoading(false);
-        })
-        .catch(() => {
-          if (!cancelled) setLoading(false);
-        });
-    load();
-    const interval = setInterval(load, 5000);
-    return () => {
-      cancelled = true;
-      clearInterval(interval);
+    const load = async () => {
+      try {
+        const res = await fetch('/api/v1/virtual-office/state');
+        const data = await res.json();
+        if (Array.isArray(data.employees)) {
+          setStations(
+            data.employees.map((s: any, i: number) => ({
+              id: s.id || `station-${i}`,
+              name: s.displayName,
+              model: s.role || 'Agent',
+              status: s.status === 'working' ? 'Running' : 'Stopped',
+              room: s.department || 'Workspace',
+              seat: i + 1,
+              color: s.status === 'working' ? '#10b981' : '#5b9bd5',
+              task: s.activeTask?.title,
+              taskStatus: s.activeTask?.status,
+              reason: s.status,
+              scheduledJob: undefined,
+            })),
+          );
+        }
+      } catch {}
+      setLoading(false);
     };
+    load();
   }, []);
 
-  // Activity timeline derived from REAL station state (task join / cron / offline).
-  // No fabricated timestamps: each event reflects the current normalized station
-  // data from /api/office, not a simulated "just happened" feed.
+  // WebSocket real-time
+  useEffect(() => {
+    const ws = new WebSocket('ws://localhost:3001');
+    ws.onmessage = (msg) => {
+      const evt = JSON.parse(msg.data);
+      if (
+        ['task.created','task.updated','task.delegated','task.executed',
+         'employee.created','meeting.created','approval.created','approval.updated',
+         'event.created','audit.logged'].includes(evt.type)
+      ) {
+        fetch('/api/v1/virtual-office/state')
+          .then(r => r.json())
+          .then(data => {
+            if (Array.isArray(data.employees)) {
+              setStations(
+                data.employees.map((s: any, i: number) => ({
+                  id: s.id || `station-${i}`,
+                  name: s.displayName,
+                  model: s.role || 'Agent',
+                  status: s.status === 'working' ? 'Running' : 'Stopped',
+                  room: s.department || 'Workspace',
+                  seat: i + 1,
+                  color: s.status === 'working' ? '#10b981' : '#5b9bd5',
+                  task: s.activeTask?.title,
+                  taskStatus: s.activeTask?.status,
+                  reason: s.status,
+                  scheduledJob: undefined,
+                })),
+              );
+            }
+          });
+      }
+    };
+    return () => ws.close();
+  }, []);
+
+  // Activity timeline derived from stations
   useEffect(() => {
     if (stations.length === 0) return;
     const events: ActivityEvent[] = stations.slice(0, 5).map((s) => {

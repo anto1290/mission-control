@@ -7,8 +7,8 @@ generator client {
 }
 
 datasource db {
-  provider = "sqlite"
-  url      = "file:./dev.db"
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
 }
 
 model Organization {
@@ -49,6 +49,8 @@ model Employee {
   directReports   Employee[] @relation("ReportLine")
   capabilities    EmployeeCapability[]
   assignments     TaskAssignment[]
+  meetingParticipants MeetingParticipant[]
+  organizedMeetings Meeting[] @relation("EmployeeOrganizedMeetings")
 }
 
 model EmployeeCapability {
@@ -98,4 +100,52 @@ model TaskAssignment {
   assignedAt  DateTime @default(now())
   task        Task     @relation(fields: [taskId], references: [id])
   employee    Employee @relation(fields: [employeeId], references: [id])
+}
+
+model Meeting {
+  id            String   @id @default(uuid())
+  title         String
+  scheduledAt   DateTime
+  organizerId   String
+  organizer     Employee @relation("EmployeeOrganizedMeetings", fields: [organizerId], references: [id])
+  participants  MeetingParticipant[]
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+}
+
+model MeetingParticipant {
+  id         String   @id @default(uuid())
+  meetingId  String
+  employeeId String
+  meeting    Meeting  @relation(fields: [meetingId], references: [id])
+  employee   Employee @relation(fields: [employeeId], references: [id])
+}
+
+model Event {
+  id        String   @id @default(uuid())
+  type      String
+  actorId   String
+  resource  String
+  meta      String?
+  createdAt DateTime @default(now())
+}
+
+model ApprovalRequest {
+  id            String   @id @default(uuid())
+  type          String
+  status        String
+  targetId      String
+  requestedBy   String
+  approvedBy    String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+}
+
+model AuditLog {
+  id        String   @id @default(uuid())
+  actorId   String
+  action    String
+  resource  String
+  meta      String?
+  createdAt DateTime @default(now())
 }

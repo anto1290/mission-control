@@ -1,8 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { PrismaClient } from '@prisma/client';
+import { getAuthUser } from '@/utils/auth';
+import { rateLimit } from '@/utils/rate-limit';
+import { createAuditLog } from '@/utils/audit';
+import { emitEvent } from '@/lib/event-bus';
+
 const prisma = new PrismaClient();
 
-// GET /api/v1/tasks — list tasks with optional filters
 export async function GET(req: NextRequest) {
   try {
     const { searchParams } = new URL(req.url);
@@ -32,57 +36,57 @@ export async function GET(req: NextRequest) {
   }
 }
 
-// POST /api/v1/tasks — create new task
 export async function POST(req: NextRequest) {
-  try {
-    const body = await req.json();
-    const {
+  const user = await getAuthUser(req);
+  if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  if (!rateLimit(`task-create:${user.id}`)) return NextResponse.json({ error: 'Rate limited' }, { status: 429 });
+  const body = await req.json();
+  const {
+    projectId,
+    parentTaskId,
+    title,
+    description,
+    status = 'BACKLOG',
+    priority = 1,
+    canonicalOwner = 'MISSION_CONTROL',
+    externalId,
+    externalUrl,
+    assignedId,
+    delegationMode = 'INDEPENDENT',
+    acceptanceCriteria
+  } = body;
+
+  if (!projectId || !title) {
+    return NextResponse.json({ error: 'projectId and title are required' }, { status: 400 });
+  }
+
+  const task = await prisma.task.create({
+    data: {
       projectId,
       parentTaskId,
       title,
-      description,
-      status = 'BACKLOG',
-      priority = 1,
-      canonicalOwner = 'MISSION_CONTROL',
+      description: description || '',
+      status,
+      priority,
+      canonicalOwner,
       externalId,
       externalUrl,
       assignedId,
-      delegationMode = 'INDEPENDENT',
-      acceptanceCriteria
-    } = body;
-
-    if (!projectId || !title) {
-      return NextResponse.json({ error: 'projectId and title are required' }, { status: 400 });
+      delegationMode,
+      acceptanceCriteria,
+      assignments: assignedId ? {
+        create: { employeeId: assignedId }
+      } : undefined
+    },
+    include: {
+      project: true,
+      parentTask: true,
+      subtasks: true,
+      assignments: { include: { employee: true } }
     }
+  });
 
-    const task = await prisma.task.create({
-      data: {
-        projectId,
-        parentTaskId,
-        title,
-        description: description || '',
-        status,
-        priority,
-        canonicalOwner,
-        externalId,
-        externalUrl,
-        assignedId,
-        delegationMode,
-        acceptanceCriteria,
-        assignments: assignedId ? {
-          create: { employeeId: assignedId }
-        } : undefined
-      },
-      include: {
-        project: true,
-        parentTask: true,
-        subtasks: true,
-        assignments: { include: { employee: true } }
-      }
-    });
-
-    return NextResponse.json(task, { status: 201 });
-  } catch (error: any) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
-  }
+  emitEvent('task.created', task);
+  await createAuditLog({ actorId: user.id, action: 'TASK_CREATED', resource: task.id, meta: task });
+  return NextResponse.json(task, { status: 201 });
 }
